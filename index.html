@@ -3877,7 +3877,8 @@ const DB = /* @__PURE__ */ (() => {
     put: (store, val, key) => tx(store, "readwrite", (s) => s.put(val, key)),
     get: (store, key) => tx(store, "readonly", (s) => s.get(key)),
     del: (store, key) => tx(store, "readwrite", (s) => s.delete(key)),
-    all: (store) => tx(store, "readonly", (s) => s.getAll())
+    all: (store) => tx(store, "readonly", (s) => s.getAll()),
+    clear: (store) => tx(store, "readwrite", (s) => s.clear())
   };
 })();
 const ZONES = { 1: [33, 129.5], 2: [33, 131], 3: [36, 132 + 1 / 6], 4: [33, 133.5], 5: [36, 134 + 1 / 3], 6: [36, 136], 7: [36, 137 + 1 / 6], 8: [36, 138.5], 9: [36, 139 + 5 / 6], 10: [40, 140 + 5 / 6], 11: [44, 140.25], 12: [44, 142.25], 13: [44, 144.25], 14: [26, 142], 15: [26, 127.5], 16: [26, 124], 17: [26, 131], 18: [20, 136], 19: [26, 154] };
@@ -4978,7 +4979,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-10b";
+const APP_VER = "2026-12-10c";
 function deviceInfo() {
   const n = navigator;
   return [
@@ -5379,6 +5380,8 @@ $("menuBtn").onclick = async () => {
       <button class="btn" id="rImp">路線データを読み込む（.geojson）</button>
       <button class="btn" id="rImpShp">Shapeファイルを読み込む（.shp/.dbf/.prj をまとめて選択）</button>
       <div class="hint">路線データ（.geojson 1つ、または .shp/.dbf/.prj をまとめて）を選びます。パソコンからUSB-Cで「内部ストレージ ＞ Download」に入れたファイルや、メール・LINEで受け取ったファイルが選べます。一度読み込めば、この端末に保存されます。</div></div>
+    <div class="sec"><b>管理者用</b><p style="font-size:14px">テスト走行のあとや納品の前に、記録を消して<b>1巡目・記録なし</b>から始められる状態に戻します。</p>
+      <button class="btn" id="mReset" style="color:var(--stop)">納品前の初期化</button></div>
     <div class="sec"><b>端末情報（不具合の連絡用）</b><p style="font-size:14px">${deviceInfo()}</p></div>
     <div class="row"><button class="big ghost" id="mClose">閉じる</button></div>`, (root) => {
     root.querySelector("#sSrc").value = S.source;
@@ -5429,9 +5432,67 @@ $("menuBtn").onclick = async () => {
       $("routeFile").value = "";
       $("routeFile").click();
     };
+    root.querySelector("#mReset").onclick = resetSheet;
     root.querySelector("#mClose").onclick = closeSheet;
   });
 };
+/* 納品前の初期化：記録（走行・異常箇所・写真）と巡目の履歴を消す。「すべて」なら路線データと設定も消す。
+   誤操作防止のため「しょきか」と入力しないと実行できない。Downloadフォルダのファイルと、他の市町村版の記録は消えない */
+const RESET_WORD = "しょきか";
+async function resetSheet() {
+  if (trip && !trip.end) {
+    toast("記録中は初期化できません。先に「終了」してください", 4e3);
+    return;
+  }
+  const days = await loadDays();
+  const nTrip = [...days.values()].reduce((n, ts) => n + ts.length, 0);
+  const opt = "display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:16px;line-height:1.5";
+  sheet(`<h2>納品前の初期化</h2>
+    <p>この端末の${RP_NS ? "「" + escapeHtml(RP_NS) + "」版" : "このアプリ"}の記録を消して、<b>1巡目・記録なし</b>の状態に戻します。<b style="color:var(--stop)">元に戻せません。</b>必要な日報は先に保存してください。</p>
+    <p style="font-size:14px">現在：${days.size}日分（${nTrip}回）の記録 ／ ${cycleOf(Date.now())}巡目 ／ 路線データ「${escapeHtml(routesGJ.name || "なし")}」</p>
+    <label style="${opt}"><input type="radio" name="rsMode" value="rec" checked style="margin-top:5px"><span><b>記録だけ消す</b>（おすすめ）<br><small style="color:var(--muted)">路線データと設定は残します。担当者名「${escapeHtml(S.name || "未入力")}」・車両「${escapeHtml(S.car || "未入力")}」もそのまま残るので、必要なら設定で直してください。</small></span></label>
+    <label style="${opt}"><input type="radio" name="rsMode" value="all" style="margin-top:5px"><span><b>すべて消す</b><br><small style="color:var(--muted)">路線データと設定も消して、最初に入れたときの状態に戻します。路線データの読み込みと設定をやり直す必要があります。</small></span></label>
+    <label class="f" for="rsWord">確認のため「${RESET_WORD}」と入力してください</label><input type="text" id="rsWord" autocomplete="off">
+    <div class="hint">Downloadフォルダに保存した日報などのファイルは消えません。同じ端末に入っている他の市町村版の記録も消えません。</div>
+    <div class="row"><button class="big ghost" id="rsNo">やめる</button><button class="big stop" id="rsYes" disabled style="opacity:.45">初期化する</button></div>`, (r) => {
+    const w = r.querySelector("#rsWord"), y = r.querySelector("#rsYes");
+    w.oninput = () => {
+      y.disabled = w.value.trim() !== RESET_WORD;
+      y.style.opacity = y.disabled ? ".45" : "1";
+    };
+    r.querySelector("#rsNo").onclick = closeSheet;
+    y.onclick = async () => {
+      if (y.disabled || w.value.trim() !== RESET_WORD) return;
+      y.disabled = true;
+      const all = r.querySelector('input[name="rsMode"]:checked').value === "all";
+      try {
+        if (saveTimer) clearInterval(saveTimer);
+        saveTimer = null;
+        trip = null;
+        await DB.clear("trips");
+        await DB.clear("photos");
+        if (all) {
+          await DB.clear("kv");
+          ["rp_settings", "rp_bc"].forEach((k) => {
+            try {
+              localStorage.removeItem(rpKey(k));
+            } catch (e) {
+            }
+          });
+        } else {
+          await DB.del("kv", "clears");
+          await DB.del("kv", "clearedAt");
+        }
+        closeSheet();
+        toast("初期化しました。読み込み直します…", 3e3);
+        setTimeout(() => location.replace(location.pathname), 900);
+      } catch (e) {
+        toast("初期化できませんでした：" + (e && e.message || e), 6e3);
+        y.disabled = false;
+      }
+    };
+  });
+}
 async function deleteDay(key) {
   const ts = (await loadDays()).get(key) || [];
   if (ts.some((t) => !t.end)) {
