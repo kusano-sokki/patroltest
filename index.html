@@ -4193,6 +4193,7 @@ class Coverage {
   /* 1m ごとの各地点で「一番それらしい1本の路線」だけを巡回済の候補にする（近くの別路線まで青にしない）。
      それらしさ＝路線までの距離。直前まで走っていた路線は 3m 有利にして、誤差で隣の路線に飛び移らないようにする。 */
   step(a, b, buffer) {
+    if (b.tun) return this.bridge(a, b, buffer);
     const A = this.xy(a.lat, a.lon), B = this.xy(b.lat, b.lon);
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     if (len < 0.5 || len > 200) return [];
@@ -4267,6 +4268,60 @@ class Coverage {
         hit.push(j);
       }
     }
+  }
+  /* トンネル補完：受信が途切れた前後の点を、同じ路線の線に沿ってつなぐ */
+  locate(pt, key, buffer) {
+    const [x, y] = this.xy(pt.lat, pt.lon);
+    let best = null;
+    for (const i of this.near(x, y)) {
+      const p = this.pieces[i];
+      if (p.route + "|" + (p.directional ? p.dir : "") !== key) continue;
+      const [d, , along] = this.pieceDist(p, x, y);
+      if (d <= buffer && (!best || d < best.d)) best = { i, d, along };
+    }
+    return best;
+  }
+  tunnelPath(a, b, key, buffer) {
+    const A = this.locate(a, key, buffer), B = this.locate(b, key, buffer), P = this.pieces;
+    if (!A || !B || P[A.i].fi !== P[B.i].fi) return null;
+    const pos = (r) => {
+      let o = 0;
+      for (let j = r.i - P[r.i].k; j < r.i; j++) o += P[j].len;
+      return o + r.along;
+    };
+    const s = pos(A), e = pos(B);
+    return { fi: P[A.i].fi, i0: A.i - P[A.i].k, s: Math.min(s, e), e: Math.max(s, e), along: Math.abs(e - s) };
+  }
+  bridge(a, b, buffer) {
+    const tp = this.tunnelPath(a, b, b.tun, buffer), P = this.pieces, hit = [];
+    this.hist = [this.xy(b.lat, b.lon)];
+    this.sw = 0;
+    if (!tp) return hit;
+    this.lastKey = b.tun;
+    let first = -1, last = -1;
+    for (let j = tp.i0, o = 0; j < P.length && P[j].fi === tp.fi; o += P[j].len, j++) {
+      const p = P[j];
+      if (o + p.len < tp.s) continue;
+      if (o > tp.e) break;
+      if (first < 0) first = j;
+      last = j;
+      if (p.visited) continue;
+      const n = p.bins.length;
+      const b0 = Math.max(0, Math.floor((tp.s - o) / p.len * n)), b1 = Math.min(n - 1, Math.floor((tp.e - o) / p.len * n));
+      for (let q = b0; q <= b1; q++) if (!p.bins[q]) {
+        p.bins[q] = 1;
+        p.nhit++;
+      }
+      if (p.nhit >= Math.ceil(n * (S.coverRatio || 50) / 100)) {
+        p.visited = true;
+        hit.push(j);
+      }
+    }
+    if (first >= 0) {
+      this.fill(first, hit);
+      this.fill(last, hit);
+    }
+    return hit;
   }
   reset() {
     this.lastKey = null;
@@ -4791,6 +4846,20 @@ function onFix(fx) {
   }
   for (const f of posFilter(fx)) handleFix(f);
 }
+/* トンネル補完の判定：受信が途切れても、前後の点が同じ路線の上にあり、無理のない速さなら路線に沿ってつなぐ
+   ・つなぐ距離は1km以内、途切れは10分以内、速さは時速120km以下
+   ・途中に路線外の点が4つ以上あれば（別の道を走った）つながない
+   ・路線に沿った距離が直線距離より大きく遠回り（1.5倍＋30m超）ならつながない */
+const TUN_MAX = 1000;
+function tunnelKey(last, p, gap, dd) {
+  if (!cov || dd > TUN_MAX || gap > 600 || gap < dd / 33) return null;
+  if (trip.off && (trip.offN || 0) > 3) return null;
+  const key = cov.lastKey || (last.rk && last.rk === p.rk ? p.rk : null);
+  if (!key) return null;
+  const tp = cov.tunnelPath(last, p, key, bufferNow());
+  if (!tp || tp.along > dd * 1.5 + 30) return null;
+  return { key, along: tp.along };
+}
 function handleFix(fx) {
   lastFix = fx;
   const lvl = fx.acc <= 5 ? "ok" : fx.acc <= 15 ? "mid" : "bad";
@@ -4817,6 +4886,7 @@ function handleFix(fx) {
   const pts = trip.points;
   const p = { t: fx.t, lat: +fx.lat.toFixed(8), lon: +fx.lon.toFixed(8), acc: +fx.acc.toFixed(2), spd: fx.spd != null ? +fx.spd.toFixed(2) : null };
   const lm = trip.lm;
+  let dSkip = 0;
   if (lm) {
     const d = hav([lm.lat, lm.lon], [p.lat, p.lon]);
     if (d < S.recStep) return;
@@ -4824,22 +4894,31 @@ function handleFix(fx) {
     const spd = p.spd != null ? p.spd : d >= fx.acc ? d / dt : 0;
     if (spd < S.stopSpeed) return;
     if (d <= 200) trip.dist += d;
+    else dSkip = d;
   }
   trip.lm = p;
   const nr = routesGJ.features.length ? cov.nearest(p.lat, p.lon, bufferNow()) : null;
   if (routesGJ.features.length && !nr) {
     trip.off = true;
+    trip.offN = (trip.offN || 0) + 1;
     return;
   }
   if (nr) p.rk = nr.key;
   const last = pts[pts.length - 1];
   if (last) {
     const gap = (p.t - last.t) / 1e3, dd = hav([last.lat, last.lon], [p.lat, p.lon]);
-    if (dd > 200) p.brk = true;
-    else if (trip.off && !(last.rk && last.rk === p.rk && gap <= 30 && dd <= 80)) p.brk = true;
+    if (dd > 200 || trip.off && !(last.rk && last.rk === p.rk && gap <= 30 && dd <= 80)) {
+      const tk = tunnelKey(last, p, gap, dd);
+      if (tk) {
+        p.tun = tk.key;
+        trip.dist = trip.dLast != null ? trip.dLast + tk.along : trip.dist + (dSkip ? tk.along : 0);
+      } else p.brk = true;
+    }
   }
   trip.off = false;
+  trip.offN = 0;
   pts.push(p);
+  trip.dLast = trip.dist;
   addTrackPoint(p);
   if (!last || p.brk) {
     cov.hist = [];
@@ -4899,7 +4978,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-11-27a";
+const APP_VER = "2026-12-10a";
 function deviceInfo() {
   const n = navigator;
   return [
