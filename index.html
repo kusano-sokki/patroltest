@@ -4978,7 +4978,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-10a";
+const APP_VER = "2026-12-10b";
 function deviceInfo() {
   const n = navigator;
   return [
@@ -5295,6 +5295,8 @@ const repKey = (ms) => dayKey(ms) + "#" + cycleOf(ms);
 const keyDate = (k) => k.split("#")[0], keyCyc = (k) => +(k.split("#")[1] || 0);
 const keyLabel = (k) => keyDate(k).replace(/-/g, "/") + (keyCyc(k) ? "（" + keyCyc(k) + "巡目）" : "");
 const keyFile = (k) => keyDate(k) + (keyCyc(k) ? "_" + keyCyc(k) + "巡目" : "");
+/* 地区名（読み込んだ路線データの名前）をファイル名に入れるときの形。名前がなければ空 */
+const distFile = (s) => (s = (s || "").trim().replace(/[\\/:*?"<>|\s]+/g, "_")) ? s + "_" : "";
 async function loadDays() {
   const m = /* @__PURE__ */ new Map();
   (await DB.all("trips").catch(() => [])).sort((a, b) => a.start - b.start).forEach((t) => {
@@ -5327,7 +5329,7 @@ function mergeDay(key, trips) {
     dist: trips.reduce((s, t) => s + t.dist, 0),
     name: uniq(trips.map((t) => t.name)),
     car: uniq(trips.map((t) => t.car)),
-    routeName: trips[trips.length - 1].routeName,
+    routeName: uniq(trips.map((t) => (t.routeName || "").trim())),
     source: uniq(trips.map((t) => ({ phone: "スマホ内蔵GNSS", drogger: "DG-PRO1S（Drogger GPS経由）", usb: "外部受信機（直接接続）", demo: "デモ走行" })[t.source] || t.source)),
     drive: trips.reduce((s, t) => s + ((t.end || Date.now()) - t.start), 0)
   };
@@ -5491,8 +5493,10 @@ async function showReport(key) {
   const d = mergeDay(key, ts);
   d.cc = await cycleCoverage(key);
   const tb = dayTable(d);
-  sheet(`<h2>巡回日報 ${keyLabel(key)}</h2>
-    <dl class="kv"><dt>時間</dt><dd>${fmtTime(d.start).slice(0, 5)} 〜 ${d.end ? fmtTime(d.end).slice(0, 5) : "記録中"}（${ts.length}回・計${fmtDur(d.drive)}）</dd>
+  const curDist = (routesGJ.name || "").trim(), dayDists = d.trips.map((t) => (t.routeName || "").trim()).filter(Boolean);
+  const distWarn = dayDists.some((n) => n !== curDist) ? `<div class="hint" style="color:var(--stop);font-weight:700">この日は「${escapeHtml(d.routeName)}」の路線データで記録しています。いま読み込んでいるのは「${escapeHtml(curDist || "名前なし")}」です。日報を正しく作るには、「${escapeHtml(d.routeName)}」の路線データを読み込んでから保存してください。</div>` : "";
+  sheet(`<h2>巡回日報 ${keyLabel(key)}</h2>${distWarn}
+    <dl class="kv"><dt>地区</dt><dd>${escapeHtml(d.routeName || "—")}</dd><dt>時間</dt><dd>${fmtTime(d.start).slice(0, 5)} 〜 ${d.end ? fmtTime(d.end).slice(0, 5) : "記録中"}（${ts.length}回・計${fmtDur(d.drive)}）</dd>
     <dt>走行距離<br><small>実走行・路線外を含む</small></dt><dd>${(d.dist / 1e3).toFixed(2)} km</dd>
     <dt>当日巡回延長<br><small>路線データ上の延長</small></dt><dd>${tb.nDay} 路線・${Math.round(tb.dayDone)} m</dd>
     <dt>累計巡回率</dt><dd>${tb.cumPct.toFixed(0)} %（全${tb.nRoutes}路線）</dd>
@@ -5526,13 +5530,13 @@ async function saveAllFiles(d, tb, key) {
   toast(`${hasEv ? 4 : 3}つのファイルを作成しています…`, 2e4);
   const out = [];
   const b = await buildXlsx(d, tb);
-  out.push(new File([b], `道路パト_日報_${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
+  out.push(new File([b], `道路パト_日報_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
   if (hasEv) {
     const c = await buildCardXlsx(d);
-    out.push(new File([c], `道路パト_異常箇所カード_${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
+    out.push(new File([c], `道路パト_異常箇所カード_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
   }
-  out.push(new File([JSON.stringify(buildGeoJSON(d, tb.dc, tb.rows))],`道路パト_巡回結果_${keyFile(key)}.geojson`, { type: "application/geo+json" }));
-  out.push(new File([buildGpx(d)], `道路パト_軌跡_${keyFile(key)}.gpx`, { type: "application/gpx+xml" }));
+  out.push(new File([JSON.stringify(buildGeoJSON(d, tb.dc, tb.rows))],`道路パト_巡回結果_${distFile(d.routeName)}${keyFile(key)}.geojson`, { type: "application/geo+json" }));
+  out.push(new File([buildGpx(d)], `道路パト_軌跡_${distFile(d.routeName)}${keyFile(key)}.gpx`, { type: "application/gpx+xml" }));
   for (let i = 0; i < out.length; i++) {
     if (i) await new Promise((r) => setTimeout(r, 700));
     download(out[i], out[i].name);
@@ -5570,7 +5574,7 @@ function buildGeoJSON(d, c, rows) {
     return [+lo.toFixed(8), +la.toFixed(8)];
   }) } }));
   d.events.forEach((e) => F.push({ type: "Feature", properties: { layer: "異常箇所", no: e.no, type: e.type, time: fmtDate(e.t) + " " + fmtTime(e.t), route: e.route, memo: e.memo, acc_m: +e.acc.toFixed(1), photo: evPhotos(e).map((k) => k + ".jpg").join(","), photos: evPhotos(e).length }, geometry: { type: "Point", coordinates: [e.lon, e.lat] } }));
-  return { type: "FeatureCollection", name: "巡回結果_" + keyFile(d.key), features: F };
+  return { type: "FeatureCollection", name: "巡回結果_" + distFile(d.routeName) + keyFile(d.key), district: d.routeName || "", features: F };
 }
 function buildGpx(d) {
   const iso = (ms) => new Date(ms).toISOString();
@@ -5579,7 +5583,7 @@ function buildGpx(d) {
 `;
   d.events.forEach((e) => s += `<wpt lat="${e.lat}" lon="${e.lon}"><time>${iso(e.t)}</time><name>No.${e.no} ${e.type}</name><desc>${escapeHtml(e.memo)}</desc></wpt>
 `);
-  s += `<trk><name>${keyLabel(d.key)}</name><trkseg>
+  s += `<trk><name>${escapeHtml((d.routeName ? d.routeName + " " : "") + keyLabel(d.key))}</name><trkseg>
 `;
   d.points.forEach((p, i) => {
     if (p.brk && i) s += `</trkseg><trkseg>
@@ -5795,7 +5799,7 @@ async function addAllRoutesSheet(wb, head, box, d) {
   const ws = wb.addWorksheet("全路線の巡回状況", { views: [{ state: "frozen", ySplit: 7 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   const sm = (d.cc || cov).summary(), last = await lastVisitDates(d), rows = sm.rows, n = rows.length, r0 = 8, r1 = r0 + Math.max(n, 1) - 1;
   ws.columns = [{ width: 5 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 11 }, { width: 9 }, { width: 34 }, { width: 9 }, { width: 9 }, { width: 13 }];
-  ws.getCell("A1").value = "全路線の巡回状況（累計）";
+  ws.getCell("A1").value = "全路線の巡回状況（累計）" + (d.routeName ? "　" + d.routeName : "");
   ws.getCell("A1").font = { bold: true, size: 16 };
   {
     const cyc = keyCyc(d.key), st = cyc > 1 ? clears[cyc - 2] : 0;
@@ -5931,7 +5935,7 @@ async function buildXlsx(d, tb) {
     [["走行時間", fmtDur(d.drive)], ["走行距離\n（実走行・路線外を含む）", (d.dist / 1e3).toFixed(2) + " km"], 50.1],
     [["当日巡回延長\n（路線データ上の延長）", tb.nDay + " 路線・" + Math.round(tb.dayDone) + " m"], ["累計巡回率", tb.cumPct.toFixed(1) + " %（全" + tb.nRoutes + "路線）"], 50.1],
     [["異常件数", d.events.length + " 件"], ["受信機", d.source], 21.95],
-    [null, ["給油量（ℓ）", "", 1], 28.5]
+    [["巡回地区", d.routeName || ""], ["給油量（ℓ）", "", 1], 28.5]
   ];
   info.forEach(([L, R, h], i) => {
     const r = 5 + i;
@@ -5998,7 +6002,7 @@ async function buildXlsx(d, tb) {
   });
   ms.columns = Array.from({ length: 14 }, () => ({ width: 10 }));
   ms.getRow(1).height = 9.95;
-  ms.getCell("A2").value = "巡回状況図";
+  ms.getCell("A2").value = "巡回状況図" + (d.routeName ? "　" + d.routeName : "");
   ms.getCell("A2").font = { bold: true, size: 13 };
   ms.getRow(2).height = 20.1;
   {
@@ -6146,7 +6150,7 @@ async function buildCardXlsx(d) {
   const stRules = () => STATUS.map(([t, bg, fg]) => ({ type: "cellIs", operator: "equal", formulae: [`"${t}"`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: bg } }, font: { bold: true, color: { argb: fg } } } }));
   const ev = d.events, LS = "修繕管理一覧", CS = "異常箇所カード";
   const ls = wb.addWorksheet(LS, { views: [{ state: "frozen", ySplit: 4 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  ls.getCell("A1").value = "異常箇所 修繕管理一覧　" + keyLabel(d.key);
+  ls.getCell("A1").value = "異常箇所 修繕管理一覧　" + keyLabel(d.key) + (d.routeName ? "　" + d.routeName : "");
   ls.getCell("A1").font = { bold: true, size: 16 };
   ls.getCell("A2").value = "「対応状況」「担当業者」「対応予定日」「完了日」「備考」はこの表に入力してください（青字の欄）。異常箇所カードにも反映されます。";
   ls.getCell("A2").font = { size: 9, color: { argb: "FF5B6875" } };
