@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#16324f">
+<meta name="theme-color" content="#b8cce4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -683,7 +683,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 /* 一画面アプリ：上=状態バー / 中=地図 / 下=大きな操作ボタン */
 :root{
   --bg:#f3f5f7; --panel:#ffffff; --fg:#14202b; --muted:#5b6875; --line:#d5dbe1;
-  --navy:#16324f; --go:#1d7a3a; --stop:#b3261e; --warn:#c96a00; --ok:#1d7a3a; --mid:#c99a00; --bad:#b3261e;
+  --navy:#b8cce4; --onnavy:#14202b; --go:#1d7a3a; --stop:#b3261e; --warn:#c96a00; --ok:#1d7a3a; --mid:#c99a00; --bad:#b3261e;
   --done:#1565c0; --todo:#d8432f; --track:#1b1b1b;
   --font:"Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
   --num:"Roboto Mono",ui-monospace,monospace;
@@ -694,13 +694,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:18px;-webkit-tap-highlight-color:transparent;overflow:hidden}
 #app{width:100%;overflow:hidden;display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top,0px)}
-header{background:var(--navy);color:#fff;display:flex;align-items:center;gap:10px;padding:8px max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px))}
-.chip{min-width:0;flex:0 1 auto;overflow:hidden;display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:6px 14px;font-weight:700;font-size:17px;background:#ffffff1f;white-space:nowrap}
-.dot{width:16px;height:16px;border-radius:50%;background:#888;box-shadow:0 0 0 3px #ffffff40}
+header{background:var(--navy);color:var(--onnavy);display:flex;align-items:center;gap:10px;padding:8px max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px))}
+.chip{min-width:0;flex:0 1 auto;overflow:hidden;display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:6px 14px;font-weight:700;font-size:17px;background:#ffffff8c;white-space:nowrap}
+.dot{width:16px;height:16px;border-radius:50%;background:#888;box-shadow:0 0 0 2px #14202b55}
 .dot.ok{background:#3ccf62}.dot.mid{background:#ffd23f}.dot.bad{background:#ff5a4f}
 .stats{flex-shrink:0;margin-left:auto;display:flex;gap:14px;font-variant-numeric:tabular-nums;text-align:right}
 .stats div{line-height:1.05}.stats b{font-size:22px;font-family:var(--num)}.stats small{display:block;font-size:12px;opacity:.75}
-#menuBtn{flex-shrink:0;background:none;border:0;color:#fff;font-size:30px;width:48px;height:48px;border-radius:10px}
+#menuBtn{flex-shrink:0;background:none;border:0;color:var(--onnavy);font-size:30px;width:48px;height:48px;border-radius:10px}
 #menuBtn:focus-visible,button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
 #mapWrap{position:relative;flex:1;min-height:0}
 #map{position:absolute;inset:0;background:var(--bg)}
@@ -724,7 +724,7 @@ footer{background:var(--panel);border-top:1px solid var(--line);padding:12px max
 .rtLabel span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:800 17px/1 var(--font),sans-serif;color:#14202b;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 4px #fff;pointer-events:none}
 .big{flex:1;min-height:76px;border:0;border-radius:16px;font-size:26px;font-weight:800;color:#fff;font-family:var(--font);letter-spacing:.04em;display:flex;align-items:center;justify-content:center;gap:10px}
 .big:active{transform:scale(.98)}
-.go{background:var(--go)}.stop{background:var(--stop)}.warn{background:var(--warn)}.navy{background:var(--navy)}
+.go{background:var(--go)}.stop{background:var(--stop)}.warn{background:var(--warn)}.navy{background:var(--navy);color:var(--onnavy)}
 .big[hidden]{display:none!important}
 /* シート（全画面の操作パネル） */
 .sheet{position:fixed;inset:0;z-index:1000;background:#0008;display:flex;align-items:flex-end}
@@ -734,6 +734,8 @@ footer{background:var(--panel);border-top:1px solid var(--line);padding:12px max
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .opt{min-height:72px;border-radius:14px;border:2px solid var(--line);background:var(--bg);color:var(--fg);font-size:21px;font-weight:700;font-family:var(--font)}
 .opt:active{border-color:var(--done)}
+.opt.sel{border-color:var(--done);background:var(--navy);color:var(--onnavy);box-shadow:inset 0 0 0 2px var(--done)}
+.big:disabled{opacity:.4}
 .row{display:flex;gap:10px;margin-top:14px}
 .row .big{min-height:64px;font-size:22px}
 .ghost{background:var(--bg)!important;color:var(--fg)!important;border:2px solid var(--line)!important}
@@ -4979,7 +4981,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-10c";
+const APP_VER = "2026-12-16a";
 function deviceInfo() {
   const n = navigator;
   return [
@@ -5106,27 +5108,51 @@ function askEventType() {
     <div style="display:flex;gap:8px;align-items:center;margin:4px 0 10px;flex-wrap:wrap">${urls.map((u) => `<img src="${u}" alt="" style="width:84px;height:64px;object-fit:cover;border-radius:8px;border:2px solid var(--line)">`).join("")}
       <span style="color:var(--muted)">写真 ${n} 枚</span></div>
     ${n < MAX_PHOTOS ? `<button class="btn" id="evMore" style="margin:0 0 12px">📷 写真を追加する（あと ${MAX_PHOTOS - n} 枚）</button>` : ""}
-    <p>当てはまるものを押すと記録されます。</p>
-    <div class="grid">${EVENT_TYPES.map((t) => `<button class="opt" data-t="${t}">${t}</button>`).join("")}</div>
-    <label class="f" for="evMemo">メモ（なくても大丈夫です）</label><input type="text" id="evMemo" placeholder="例：右側路肩、直径30cm程度" value="${escapeHtml(evMemoDraft)}">
-    <div class="row"><button class="big ghost" id="evCancel">取り消す</button></div>`, (root) => {
-    const memo = root.querySelector("#evMemo");
-    memo.oninput = () => evMemoDraft = memo.value;
+    <p style="margin-bottom:8px"><b>① 種類を選んでください</b>（押しただけでは登録されません）</p>
+    <div class="grid">${EVENT_TYPES.map((t) => `<button class="opt${ev.selType === t ? " sel" : ""}" data-t="${t}">${t}</button>`).join("")}</div>
+    <label class="f" for="evMemo">② メモ<span id="evMemoReq">（なくても大丈夫です）</span></label><input type="text" id="evMemo" placeholder="例：右側路肩、直径30cm程度" value="${escapeHtml(evMemoDraft)}">
+    <div class="hint" id="evNeed" style="color:var(--stop);font-weight:700"></div>
+    <div class="row" style="position:sticky;bottom:0;background:var(--panel);padding:10px 0 2px"><button class="big ghost" id="evCancel">取り消す</button><button class="big go" id="evSave" disabled>異常箇所を登録</button></div>`, (root) => {
+    const memo = root.querySelector("#evMemo"), save = root.querySelector("#evSave"), need = root.querySelector("#evNeed"), req = root.querySelector("#evMemoReq");
+    const check = () => {
+      const t = ev.selType, other = t === "その他", noMemo = !memo.value.trim();
+      req.textContent = other ? "（「その他」は必ず入力してください）" : "（なくても大丈夫です）";
+      need.textContent = !t ? "種類を選ぶと「異常箇所を登録」が押せます" : other && noMemo ? "「その他」のときは、メモを入力してください" : "";
+      save.disabled = !t || other && noMemo;
+    };
+    memo.oninput = () => {
+      evMemoDraft = memo.value;
+      check();
+    };
     const more = root.querySelector("#evMore");
     if (more) more.onclick = () => {
       $("cam").value = "";
       $("cam").click();
     };
-    root.querySelectorAll(".opt").forEach((b) => b.onclick = async () => {
+    root.querySelectorAll(".opt").forEach((b) => b.onclick = () => {
+      ev.selType = b.dataset.t;
+      root.querySelectorAll(".opt").forEach((x) => x.classList.toggle("sel", x === b));
+      check();
+      if (ev.selType === "その他" && !memo.value.trim()) memo.focus();
+    });
+    save.onclick = async () => {
+      check();
+      if (save.disabled) return;
+      save.disabled = true;
+      const type = ev.selType;
+      delete ev.selType;
       pendingEvent = null;
       urls.forEach((u) => URL.revokeObjectURL(u));
-      await saveEvent(ev, b.dataset.t, memo.value);
-      closeSheet();
-    });
-    root.querySelector("#evCancel").onclick = () => {
-      pendingEvent = null;
+      await saveEvent(ev, type, memo.value.trim());
+      evMemoDraft = "";
       closeSheet();
     };
+    root.querySelector("#evCancel").onclick = () => {
+      pendingEvent = null;
+      evMemoDraft = "";
+      closeSheet();
+    };
+    check();
   });
 }
 async function saveEvent(ev, type, memo) {
@@ -5374,7 +5400,7 @@ $("menuBtn").onclick = async () => {
       <div class="hint">DG-PRO1S の位置は通常 ±1〜2m です。これより悪い値の位置は、スマホ自身の位置が混ざったものとして捨てます。</div>
       <label class="f" for="sRatio">巡回済にする割合（10m区間のうち走った長さ）%</label><input type="number" id="sRatio" min="10" max="100" step="10" value="${S.coverRatio}">
       <div class="hint">50% なら、10m の区間のうち 5m 以上走ると青（巡回済）になります。</div>
-      <button class="btn" id="sSave" style="background:var(--navy);color:#fff;border-color:var(--navy)">設定を保存</button>
+      <button class="btn" id="sSave" style="background:var(--navy);color:var(--onnavy);border-color:var(--navy)">設定を保存</button>
     </div>
     <div class="sec"><b>路線データ</b><p>現在：${escapeHtml(routesGJ.name || "")}（${routesGJ.features.length}本）</p>
       <button class="btn" id="rImp">路線データを読み込む（.geojson）</button>
@@ -5391,14 +5417,10 @@ $("menuBtn").onclick = async () => {
       showReport(b.dataset.rep);
     });
     root.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => deleteDay(b.dataset.del));
-    root.querySelector("#cClear").onclick = () => confirmSheet("巡回済（青）をクリアしますか？", "地図の青い表示がすべて赤（未巡回）に戻り、ここから新しく数え直します。日付ごとの記録と日報は残ります。", "クリアする", async () => {
-      clearedAt = Date.now();
-      clears.push(clearedAt);
-      await DB.put("kv", clears, "clears");
-      await DB.put("kv", clearedAt, "clearedAt");
-      await rebuildCumulative();
-      toast("巡回済をクリアしました。ここから " + cycleOf(Date.now()) + "巡目 です", 4e3);
-    });
+    root.querySelector("#cClear").onclick = () => {
+      closeSheet();
+      clearCycle();
+    };
     root.querySelector("#sSave").onclick = () => {
       const busy = trip && !trip.end;
       const ns = root.querySelector("#sSrc").value;
@@ -5436,6 +5458,43 @@ $("menuBtn").onclick = async () => {
     root.querySelector("#mClose").onclick = closeSheet;
   });
 };
+/* 巡回済（青）のクリア：今の巡目の最終日の日報・異常箇所カード・GeoJSON・GPXを保存してから、次の巡目に進む。
+   保存に失敗したらクリアしない */
+async function clearCycle() {
+  if (trip && !trip.end) {
+    toast("記録中はクリアできません。先に「終了」してください", 4e3);
+    return;
+  }
+  const cyc = cycleOf(Date.now()), days = await loadDays();
+  const last = [...days.keys()].filter((k) => keyCyc(k) === cyc).sort((a, b) => keyDate(a).localeCompare(keyDate(b))).pop();
+  if (last) {
+    const curDist = (routesGJ.name || "").trim(), names = days.get(last).map((t) => (t.routeName || "").trim()).filter(Boolean);
+    if (names.some((n) => n !== curDist)) {
+      toast(`${keyLabel(last)} は「${names[0]}」の路線データで記録しています。その路線データを読み込んでからクリアしてください`, 8e3);
+      return;
+    }
+  }
+  const msg = (last ? `クリアの前に、<b>${cyc}巡目の最終日（${keyLabel(last)}）</b>の日報・異常箇所カード・GeoJSON・GPXを「Download」に保存します。<b>電波のある場所</b>で行ってください（日報の地図のため）。<br>` : `${cyc}巡目の記録がないため、ファイルは保存しません。<br>`) + "保存できたら、地図の青い表示がすべて赤（未巡回）に戻り、" + (cyc + 1) + "巡目として数え直します。日付ごとの記録は残ります。";
+  confirmSheet("巡回済（青）をクリアしますか？", msg, last ? "保存してクリア" : "クリアする", async () => {
+    if (last) {
+      try {
+        const d = mergeDay(last, days.get(last));
+        d.cc = await cycleCoverage(last);
+        await saveAllFiles(d, dayTable(d), last, { xlsx: true, gis: true });
+      } catch (e) {
+        toast("ファイルを保存できなかったため、クリアしませんでした：" + (e && e.message || e), 8e3);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    clearedAt = Date.now();
+    clears.push(clearedAt);
+    await DB.put("kv", clears, "clears");
+    await DB.put("kv", clearedAt, "clearedAt");
+    await rebuildCumulative();
+    toast("巡回済をクリアしました。ここから " + cycleOf(Date.now()) + "巡目 です", 5e3);
+  });
+}
 /* 納品前の初期化：記録（走行・異常箇所・写真）と巡目の履歴を消す。「すべて」なら路線データと設定も消す。
    誤操作防止のため「しょきか」と入力しないと実行できない。Downloadフォルダのファイルと、他の市町村版の記録は消えない */
 const RESET_WORD = "しょきか";
@@ -5565,39 +5624,47 @@ async function showReport(key) {
     <p style="margin:12px 0 4px">当日に巡回した路線（${tb.rows.length ? "一部でも走った路線のみ" : "なし"}）</p>
     ${tb.rows.length ? `<div style="overflow-x:auto"><table class="cov"><tr><th>路線</th><th>区分</th><th>延長m</th><th>当日m</th><th>累計</th></tr>
     ${tb.rows.map((r) => `<tr><td>${escapeHtml(r.route)}</td><td>${r.dir || "上下共通"}</td><td>${Math.round(r.len)}</td><td>${Math.round(r.day)}</td><td><span class="pill" style="background:${r.cumPct >= 90 ? "var(--ok)" : "var(--mid)"}">${r.cumPct.toFixed(0)}%</span></td></tr>`).join("")}</table></div>` : ""}
-    <button class="btn" id="xXlsx" style="background:var(--navy);color:#fff;border-color:var(--navy);min-height:64px;font-size:21px">日報（Excel）を保存</button>
-    <div class="hint" style="margin-top:-4px">日報（Excel）${d.events.length ? "・異常箇所カード（Excel）" : ""}・GIS用データ（GeoJSON）・軌跡（GPX）の${d.events.length ? "4" : "3"}つをまとめて保存します。</div>
+    <button class="btn" id="xXlsx" style="background:var(--navy);color:var(--onnavy);border-color:var(--navy);min-height:64px;font-size:21px">日報（Excel）を保存</button>
+    <div class="hint" style="margin-top:-2px">日報${d.events.length ? "・異常箇所カード" : ""}（Excel）を保存します。</div>
+    <button class="btn" id="xGis" style="min-height:56px">GIS用データ（GeoJSON・GPX）を保存</button>
+    <div class="hint" style="margin-top:-2px">走行軌跡・巡回区間・異常箇所（GeoJSON）と、走行軌跡（GPX）を保存します。必要なときだけで大丈夫です（記録を削除しない限り、あとからでも保存できます）。</div>
+    
     <div class="hint">保存先：タブレットの「内部ストレージ ＞ Download」。パソコンにUSB-Cでつなぐと、パソコンから取り出せます（ファイル名は「道路パト_」で始まります）。同じ日に2回以上保存すると、名前の後ろに (1) などが付きます。</div>
     <div class="row"><button class="big ghost" id="xClose">閉じる</button></div>`, (root) => {
     root.querySelector("#xClose").onclick = closeSheet;
-    root.querySelector("#xXlsx").onclick = async () => {
+    const saveBtn = (id, what) => root.querySelector(id).onclick = async () => {
       if (tapGuard()) return;
-      const btn = root.querySelector("#xXlsx");
+      const btn = root.querySelector(id);
       if (btn.disabled) return;
       btn.disabled = true;
       try {
-        await saveAllFiles(d, tb, key);
+        await saveAllFiles(d, tb, key, what);
       } catch (e) {
         toast("保存できませんでした：" + e.message, 6e3);
       } finally {
         btn.disabled = false;
       }
     };
+    saveBtn("#xXlsx", { xlsx: true });
+    saveBtn("#xGis", { gis: true });
   });
 }
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-async function saveAllFiles(d, tb, key) {
-  const hasEv = d.events.length > 0;
-  toast(`${hasEv ? 4 : 3}つのファイルを作成しています…`, 2e4);
+/* what = { xlsx: 日報・異常箇所カード, gis: GeoJSON・GPX } */
+async function saveAllFiles(d, tb, key, what = { xlsx: true, gis: true }) {
+  const hasEv = d.events.length > 0, nf = (what.xlsx ? hasEv ? 2 : 1 : 0) + (what.gis ? 2 : 0);
+  toast(`${nf}つのファイルを作成しています…`, 2e4);
   const out = [];
-  const b = await buildXlsx(d, tb);
-  out.push(new File([b], `道路パト_日報_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
-  if (hasEv) {
-    const c = await buildCardXlsx(d);
-    out.push(new File([c], `道路パト_異常箇所カード_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
+  if (what.xlsx) {
+    const b = await buildXlsx(d, tb);
+    out.push(new File([b], `道路パト_日報_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
+    if (hasEv) {
+      const c = await buildCardXlsx(d);
+      out.push(new File([c], `道路パト_異常箇所カード_${distFile(d.routeName)}${keyFile(key)}.xlsx`, { type: XLSX_MIME }));
+    }
   }
-  out.push(new File([JSON.stringify(buildGeoJSON(d, tb.dc, tb.rows))],`道路パト_巡回結果_${distFile(d.routeName)}${keyFile(key)}.geojson`, { type: "application/geo+json" }));
-  out.push(new File([buildGpx(d)], `道路パト_軌跡_${distFile(d.routeName)}${keyFile(key)}.gpx`, { type: "application/gpx+xml" }));
+  if (what.gis) out.push(new File([JSON.stringify(buildGeoJSON(d, tb.dc, tb.rows))],`道路パト_巡回結果_${distFile(d.routeName)}${keyFile(key)}.geojson`, { type: "application/geo+json" }));
+  if (what.gis) out.push(new File([buildGpx(d)], `道路パト_軌跡_${distFile(d.routeName)}${keyFile(key)}.gpx`, { type: "application/gpx+xml" }));
   for (let i = 0; i < out.length; i++) {
     if (i) await new Promise((r) => setTimeout(r, 700));
     download(out[i], out[i].name);
@@ -6207,7 +6274,7 @@ async function buildCardXlsx(d) {
   wb.creator = "道路パトロール記録";
   wb.calcProperties.fullCalcOnLoad = true;
   const thin = { style: "thin", color: { argb: "FF9AA5B1" } }, box = { top: thin, left: thin, bottom: thin, right: thin };
-  const NAVY = { type: "pattern", pattern: "solid", fgColor: { argb: "FF16324F" } }, TINT = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEF2F6" } };
+  const NAVY = { type: "pattern", pattern: "solid", fgColor: { argb: "FFB8CCE4" } }, TINT = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEF2F6" } };
   const stRules = () => STATUS.map(([t, bg, fg]) => ({ type: "cellIs", operator: "equal", formulae: [`"${t}"`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: bg } }, font: { bold: true, color: { argb: fg } } } }));
   const ev = d.events, LS = "修繕管理一覧", CS = "異常箇所カード";
   const ls = wb.addWorksheet(LS, { views: [{ state: "frozen", ySplit: 4 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
@@ -6220,7 +6287,7 @@ async function buildCardXlsx(d) {
   hd.forEach((h, i) => {
     const c = ls.getCell(4, i + 1);
     c.value = h;
-    c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    c.font = { bold: true };
     c.fill = NAVY;
     c.alignment = { horizontal: "center", vertical: "middle" };
     c.border = box;
@@ -6285,7 +6352,7 @@ async function buildCardXlsx(d) {
     const H = (n, h) => {
       for (let k = 0; k < n; k++) cs.getRow(r + k).height = h;
     };
-    put(r, 1, 12, `異常箇所カード　No.${e.no}　${e.type}`, { font: { bold: true, size: 15, color: { argb: "FFFFFFFF" } }, fill: NAVY, bd: false });
+    put(r, 1, 12, `異常箇所カード　No.${e.no}　${e.type}`, { font: { bold: true, size: 15 }, fill: NAVY, bd: false });
     H(1, 26);
     r++;
     put(r, 1, 12, "道路パトロール記録" + (RP_NS && !RP_LEGACY ? "（" + RP_NS + "）" : "") + "　巡回日 " + keyLabel(d.key), { font: { size: 9, color: { argb: "FF5B6875" } }, bd: false });
