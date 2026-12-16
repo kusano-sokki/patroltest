@@ -4080,6 +4080,11 @@ function checkRoutes(gj) {
   if (tot > 3e6) throw new Error("路線の総延長が長すぎます（" + Math.round(tot / 1e3) + "km）。路線データを分けてください");
   return tot;
 }
+/* 受信精度に応じた判定幅：幅 = 精度×1.5＋3m（設定の幅が最小、BUF_MAXが最大）。
+   ただし区間ごとに「一番近い別の路線までの距離の半分」までしか広げない（市街地・交差点・上下線は設定の幅のまま）。
+   点は路線から CAPTURE m 以内なら記録に残す（判定幅の外でも捨てない＝あとで計算し直せる） */
+const BUF_MAX = 25, CAPTURE = 40, ISO_FAR = 2 * BUF_MAX, ISO_SAME_GAP = 50;
+const adaptBuf = (base, acc) => Math.min(Math.max(base, BUF_MAX), Math.max(base, 1.5 * (acc || 0) + 3));
 class Coverage {
   constructor(gj, pieceLen) {
     this.gj = gj;
@@ -4113,6 +4118,53 @@ class Coverage {
     this.cell = 30;
     gj.features.forEach((f, fi) => this._split(f, fi));
     this.pieces.forEach((p, i) => this._index(p, i));
+    this._iso();
+  }
+  /* 各区間から「別の路線」までの距離（最大 ISO_FAR）。同じ線でも50m以上離れた部分（つづら折りなど）は別の路線として扱う。
+     同じ路線データなら結果は同じなので、路線データごとに1回だけ計算して使い回す */
+  _iso() {
+    const P = this.pieces, n = P.length, cache = Coverage._isoCache || (Coverage._isoCache = new WeakMap());
+    const c = cache.get(this.gj);
+    if (c && c.len === this.pieceLen && c.iso.length === n) {
+      for (let i = 0; i < n; i++) P[i].iso = c.iso[i];
+      return;
+    }
+    const pos = new Float64Array(n);
+    for (let i = 0, o = 0; i < n; i++) {
+      if (i === 0 || P[i].fi !== P[i - 1].fi) o = 0;
+      pos[i] = o;
+      o += P[i].len;
+    }
+    const iso = new Float32Array(n), bb = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      let a = Infinity, b2 = Infinity, c2 = -Infinity, d2 = -Infinity;
+      for (const [x, y] of P[i].pts) {
+        if (x < a) a = x;
+        if (y < b2) b2 = y;
+        if (x > c2) c2 = x;
+        if (y > d2) d2 = y;
+      }
+      bb.set([a, b2, c2, d2], i * 4);
+    }
+    for (let i = 0; i < n; i++) {
+      const p = P[i], pts = p.pts, smp = [pts[0], pts[Math.floor(pts.length / 2)], pts[pts.length - 1]];
+      const cand = new Set();
+      smp.forEach(([x, y]) => this.near(x, y).forEach((j) => cand.add(j)));
+      let best = ISO_FAR;
+      for (const j of cand) {
+        if (j === i) continue;
+        const q = P[j];
+        if (q.fi === p.fi && Math.abs(pos[j] - pos[i]) <= ISO_SAME_GAP) continue;
+        const k = j * 4, gx = Math.max(bb[k] - bb[i * 4 + 2], bb[i * 4] - bb[k + 2], 0), gy = Math.max(bb[k + 1] - bb[i * 4 + 3], bb[i * 4 + 1] - bb[k + 3], 0);
+        if (Math.hypot(gx, gy) >= best) continue;
+        for (const [x, y] of smp) {
+          const d = this.pieceDist(q, x, y)[0];
+          if (d < best) best = d;
+        }
+      }
+      iso[i] = p.iso = best;
+    }
+    cache.set(this.gj, { len: this.pieceLen, iso });
   }
   xy(lat, lon) {
     return [(lon - this.lon0) * this.kx, (lat - this.lat0) * this.ky];
@@ -4203,10 +4255,11 @@ class Coverage {
     if (!this.hist || !this.hist.length) this.hist = [A];
     this.hist.push(B);
     if (this.hist.length > 15) this.hist.shift();
+    const acc = Math.max(a.acc || 0, b.acc || 0), adapt = adaptBuf(buffer, acc), refD = Math.max(8, Math.min(30, 2 * acc));
     let ref = A;
     for (let q = this.hist.length - 2; q >= 0; q--) {
       const h = this.hist[q];
-      if (Math.hypot(B[0] - h[0], B[1] - h[1]) >= 8) {
+      if (Math.hypot(B[0] - h[0], B[1] - h[1]) >= refD) {
         ref = h;
         break;
       }
@@ -4220,9 +4273,9 @@ class Coverage {
       for (const i of this.near(x, y)) {
         const p2 = this.pieces[i];
         const [d, brg, along] = this.pieceDist(p2, x, y);
-        if (d > buffer) continue;
+        if (d > Math.min(adapt, Math.max(buffer, (p2.iso != null ? p2.iso : 0) / 2))) continue;
         const ad = angDiff(hdg, brg);
-        const ok = p2.directional ? ad <= 50 : Math.min(ad, 180 - ad) <= 50;
+        const ok = !p2.directional && p2.iso >= ISO_FAR || (p2.directional ? ad <= 50 : Math.min(ad, 180 - ad) <= 50);
         if (!ok) continue;
         const key = p2.route + "|" + (p2.directional ? p2.dir : "");
         const score = d - (key === this.lastKey ? 3 : 0);
@@ -4285,7 +4338,7 @@ class Coverage {
     return best;
   }
   tunnelPath(a, b, key, buffer) {
-    const A = this.locate(a, key, buffer), B = this.locate(b, key, buffer), P = this.pieces;
+    const A = this.locate(a, key, Math.max(buffer, CAPTURE)), B = this.locate(b, key, Math.max(buffer, CAPTURE)), P = this.pieces;
     if (!A || !B || P[A.i].fi !== P[B.i].fi) return null;
     const pos = (r) => {
       let o = 0;
@@ -4956,7 +5009,7 @@ function handleFix(fx) {
     else dSkip = d;
   }
   trip.lm = p;
-  const nr = routesGJ.features.length ? cov.nearest(p.lat, p.lon, bufferNow()) : null;
+  const nr = routesGJ.features.length ? cov.nearest(p.lat, p.lon, CAPTURE) : null;
   if (routesGJ.features.length && !nr) {
     trip.off = true;
     trip.offN = (trip.offN || 0) + 1;
@@ -5037,7 +5090,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-16b";
+const APP_VER = "2026-12-16c";
 function deviceInfo() {
   const n = navigator;
   return [
@@ -5447,8 +5500,9 @@ $("menuBtn").onclick = async () => {
       <label class="f" for="sSrc">受信機</label>
       <select id="sSrc"><option value="phone">スマホ内蔵GNSS</option><option value="drogger">DG-PRO1S（Drogger GPS アプリ経由）</option><option value="usb">外部受信機を直接接続（試験的）</option><option value="demo">デモ走行（机上テスト用）</option></select>
       <div class="hint">DG-PRO1S は、メーカーの「Drogger GPS」アプリで接続し、Android の「仮の現在地情報アプリ」に Drogger GPS を設定して使います（設定は最初の1回だけ）。</div>
-      <label class="f" for="sBuf">巡回判定の幅（スマホ内蔵）m</label><input type="number" id="sBuf" min="2" max="30" value="${S.buffer}">
-      <label class="f" for="sBufU">巡回判定の幅（外部受信機）m</label><input type="number" id="sBufU" min="1" max="30" value="${S.bufferUsb}">
+      <div class="hint">巡回判定の幅は、受信が悪いとき（精度の値が大きいとき）に自動で最大${BUF_MAX}mまで広がります。近くに別の路線がある所（市街地・交差点・上下線）では、下の幅のままです。</div>
+      <label class="f" for="sBuf">巡回判定の幅（スマホ内蔵・基本）m</label><input type="number" id="sBuf" min="2" max="30" value="${S.buffer}">
+      <label class="f" for="sBufU">巡回判定の幅（外部受信機・基本）m</label><input type="number" id="sBufU" min="1" max="30" value="${S.bufferUsb}">
       <label class="f" for="sStep">記録間隔 m</label><input type="number" id="sStep" min="1" max="50" value="${S.recStep}">
       <label class="f" for="sAcc">この精度より悪い点は捨てる m</label><input type="number" id="sAcc" min="1" max="100" value="${S.maxAcc}">
       <label class="f" for="sWake">記録中に画面を消さない</label><select id="sWake"><option value="1">使う（おすすめ）</option><option value="0">使わない（タブレットで落ちる場合）</option></select>
