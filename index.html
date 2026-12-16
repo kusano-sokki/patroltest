@@ -4382,6 +4382,10 @@ L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", { maxZoo
 L.control.zoom({ position: "bottomright" }).addTo(map);
 const css = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
 let routesGJ = DEFAULT_ROUTES, cov = null, pieceLayer = L.layerGroup().addTo(map), pieceLines = [];
+/* 描画の軽量化：路線を10m区間ごとの線にせず、「同じ路線の線で、同じ色（巡回済／未巡回）が続く部分」を1本にまとめて Canvas で描く。
+   色が変わった路線だけを描き直す（全区間の塗り直しをしない） */
+const pieceRenderer = L.canvas({ padding: 0.3 });
+let featRanges = [], featLines = [], paintedState = null;
 const trackLine = L.polyline([], { color: css("--track"), weight: 3, opacity: 0.9 });
 let trackSegs = [[]];
 function setTrack(points) {
@@ -4407,8 +4411,10 @@ let posIsArrow = false;
 const accCircle = L.circle([0, 0], { radius: 1, color: "#1565c0", weight: 1, fillOpacity: 0.12 });
 let follow = true;
 const LABEL_EVERY = 400, LABEL_MINZOOM = 15, labelLayer = L.layerGroup();
+let labelMarks = [];
 function buildLabels() {
   labelLayer.clearLayers();
+  labelMarks = [];
   const tot = /* @__PURE__ */ new Map();
   cov.pieces.forEach((p) => {
     const k = p.route + "|" + p.dir;
@@ -4432,7 +4438,7 @@ function buildLabels() {
       }
       placed.push(mid);
       a.n = (a.n || 0) + 1;
-      L.marker(cov.ll(...mid), { icon: L.divIcon({ className: "rtLabel", html: "<span>" + escapeHtml(a.text) + "</span>", iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(labelLayer);
+      labelMarks.push(L.marker(cov.ll(...mid), { icon: L.divIcon({ className: "rtLabel", html: "<span>" + escapeHtml(a.text) + "</span>", iconSize: [0, 0] }), interactive: false, keyboard: false }));
       a.next += LABEL_EVERY;
     }
     a.ps = a.ps || [];
@@ -4451,21 +4457,37 @@ function buildLabels() {
     });
     if (best) {
       placed.push(best);
-      L.marker(cov.ll(...best), { icon: L.divIcon({ className: "rtLabel", html: "<span>" + escapeHtml(a.text) + "</span>", iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(labelLayer);
+      labelMarks.push(L.marker(cov.ll(...best), { icon: L.divIcon({ className: "rtLabel", html: "<span>" + escapeHtml(a.text) + "</span>", iconSize: [0, 0] }), interactive: false, keyboard: false }));
     }
   });
   showLabels();
 }
+/* 路線番号は、画面の中（と少し外側）にあるものだけを地図に置く（数が多いと地図の移動が重くなるため） */
 function showLabels() {
   const on = map.getZoom() >= LABEL_MINZOOM;
   if (on && !map.hasLayer(labelLayer)) labelLayer.addTo(map);
   else if (!on && map.hasLayer(labelLayer)) map.removeLayer(labelLayer);
+  if (!on) return;
+  const bd = map.getBounds().pad(0.5);
+  labelMarks.forEach((m) => {
+    const inV = bd.contains(m.getLatLng()), has = labelLayer.hasLayer(m);
+    if (inV && !has) labelLayer.addLayer(m);
+    else if (!inV && has) labelLayer.removeLayer(m);
+  });
 }
-map.on("zoomend", showLabels);
+map.on("zoomend moveend", showLabels);
 function buildCoverage() {
   cov = new Coverage(routesGJ, S.pieceLen);
   pieceLayer.clearLayers();
-  pieceLines = cov.pieces.map((p) => L.polyline(p.pts.map(([x, y]) => cov.ll(x, y)), { color: css("--todo"), weight: 7, opacity: 0.85 }).addTo(pieceLayer));
+  pieceLines = [];
+  featRanges = [];
+  cov.pieces.forEach((p, i) => {
+    const r = featRanges[p.fi];
+    if (r) r[1] = i;
+    else featRanges[p.fi] = [i, i];
+  });
+  featLines = [];
+  paintedState = null;
   buildLabels();
   paintPieces();
   rebuildCumulative();
@@ -4480,8 +4502,42 @@ async function rebuildCumulative() {
   trips.forEach((t) => cov.add(t.id === (trip && trip.id) ? trip.points : t.points, bufFor(t)));
   paintPieces();
 }
+function drawFeature(fi, cDone, cTodo) {
+  (featLines[fi] || []).forEach((l) => pieceLayer.removeLayer(l));
+  const r = featRanges[fi], out = [];
+  if (r) {
+    const P = cov.pieces;
+    let st = null, pts = [];
+    const flush = () => {
+      if (pts.length > 1) out.push(L.polyline(pts, { renderer: pieceRenderer, color: st ? cDone : cTodo, weight: 7, opacity: 0.85, interactive: false }).addTo(pieceLayer));
+    };
+    for (let i = r[0]; i <= r[1]; i++) {
+      const p = P[i], v = !!p.visited;
+      if (v !== st) {
+        flush();
+        st = v;
+        pts = pts.length ? [pts[pts.length - 1]] : [];
+      }
+      p.pts.forEach(([x, y], k) => {
+        if (k || !pts.length) pts.push(cov.ll(x, y));
+      });
+    }
+    flush();
+  }
+  featLines[fi] = out;
+}
 function paintPieces() {
-  cov.pieces.forEach((p, i) => pieceLines[i].setStyle({ color: p.visited ? css("--done") : css("--todo") }));
+  const P = cov.pieces, n = P.length, cDone = css("--done"), cTodo = css("--todo");
+  const full = !paintedState || paintedState.length !== n, dirty = new Set();
+  if (full) paintedState = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = P[i].visited ? 1 : 0;
+    if (full || paintedState[i] !== v) {
+      paintedState[i] = v;
+      dirty.add(P[i].fi);
+    }
+  }
+  dirty.forEach((fi) => drawFeature(fi, cDone, cTodo));
   $("covPct").textContent = Math.floor(cov.summary().pct);
 }
 function bufferNow() {
@@ -4981,7 +5037,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-16a";
+const APP_VER = "2026-12-16b";
 function deviceInfo() {
   const n = navigator;
   return [
