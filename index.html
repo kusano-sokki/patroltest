@@ -4083,7 +4083,7 @@ function checkRoutes(gj) {
 /* 受信精度に応じた判定幅：幅 = 精度×1.5＋3m（設定の幅が最小、BUF_MAXが最大）。
    ただし区間ごとに「一番近い別の路線までの距離の半分」までしか広げない（市街地・交差点・上下線は設定の幅のまま）。
    点は路線から CAPTURE m 以内なら記録に残す（判定幅の外でも捨てない＝あとで計算し直せる） */
-const BUF_MAX = 25, CAPTURE = 40, ISO_FAR = 2 * BUF_MAX, ISO_SAME_GAP = 50;
+const BUF_MAX = 25, CAPTURE = 40, CHORD_MAX = 60, ISO_FAR = 2 * BUF_MAX, ISO_SAME_GAP = 50;
 const adaptBuf = (base, acc) => Math.min(Math.max(base, BUF_MAX), Math.max(base, 1.5 * (acc || 0) + 3));
 class Coverage {
   constructor(gj, pieceLen) {
@@ -4252,6 +4252,18 @@ class Coverage {
     const A = this.xy(a.lat, a.lon), B = this.xy(b.lat, b.lon);
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     if (len < 0.5 || len > 200) return [];
+    /* 点の間が CHORD_MAX m を超える（受信の途切れ・飛び）ときは、直線で判定しない。
+       直前に走っていた路線の上に両方の点があり、無理のない速さなら、その路線に沿ってつなぐ（トンネル補完と同じ） */
+    if (len > CHORD_MAX) {
+      const key = this.lastKey, gap = (b.t - a.t) / 1e3;
+      if (key && gap > 0 && gap <= 600 && gap >= len / 33) {
+        const tp = this.tunnelPath(a, b, key, buffer);
+        if (tp && tp.along <= len * 1.5 + 30) return this.bridge(a, Object.assign({}, b, { tun: key }), buffer);
+      }
+      this.hist = [B];
+      this.sw = 0;
+      return [];
+    }
     if (!this.hist || !this.hist.length) this.hist = [A];
     this.hist.push(B);
     if (this.hist.length > 15) this.hist.shift();
@@ -4899,6 +4911,34 @@ function posFilter(fx) {
     if (PF.hist.length > 12) PF.hist.shift();
   };
   if (!L2 || dt > 10 || dt <= 0) {
+    /* 途切れ（10秒超）のあとの最初の点が遠くに飛んでいたら、すぐには使わず次の点で確かめる。
+       次の点がその近くなら本当の移動として両方使い、元の場所の近くに戻ったら飛びとして捨てる */
+    const gb = S.source === "drogger" ? Math.max(4, 1.5 * Math.max(fx.acc, 1) + 2) : Math.max(6, 2.5 * Math.max(fx.acc, 1) + 3);
+    const pd = PF.pend;
+    if (L2 && dt > 0 && pd && pd.gap) {
+      const t2 = Math.max(0.05, (fx.t - pd.t) / 1e3);
+      if (Math.hypot(...pfXY(pd, fx)) <= gb + 30 * t2) {
+        PF.pend = null;
+        PF.last = pd;
+        PF.vx = PF.vy = 0;
+        PF.hist = [];
+        pfTake(fx);
+        return [pd, fx];
+      }
+      const t1 = Math.max(0.05, (fx.t - L2.t) / 1e3);
+      if (Math.hypot(...pfXY(L2, fx)) <= gb + Math.min(30 * t1, 60)) {
+        PF.pend = null;
+        PF.last = fx;
+        PF.vx = PF.vy = 0;
+        return [fx];
+      }
+      PF.pend = Object.assign({}, fx, { gap: true });
+      return [];
+    }
+    if (L2 && dt > 0 && Math.hypot(...pfXY(L2, fx)) > gb + 60) {
+      PF.pend = Object.assign({}, fx, { gap: true });
+      return [];
+    }
     PF.last = fx;
     PF.vx = PF.vy = 0;
     PF.pend = null;
@@ -5090,7 +5130,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-16c";
+const APP_VER = "2026-12-17a";
 function deviceInfo() {
   const n = navigator;
   return [
