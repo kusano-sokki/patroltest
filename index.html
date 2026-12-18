@@ -5130,7 +5130,7 @@ function bc(step) {
   } catch (e) {
   }
 }
-const APP_VER = "2026-12-17a";
+const APP_VER = "2026-12-18a";
 function deviceInfo() {
   const n = navigator;
   return [
@@ -6075,6 +6075,7 @@ async function lastVisitDates(d) {
 }
 async function addAllRoutesSheet(wb, head, box, d) {
   const ws = wb.addWorksheet("全路線の巡回状況", { views: [{ state: "frozen", ySplit: 7 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  ws.pageSetup.printTitlesRow = "7:7";
   const sm = (d.cc || cov).summary(), last = await lastVisitDates(d), rows = sm.rows, n = rows.length, r0 = 8, r1 = r0 + Math.max(n, 1) - 1;
   ws.columns = [{ width: 5 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 11 }, { width: 9 }, { width: 34 }, { width: 9 }, { width: 9 }, { width: 13 }];
   ws.getCell("A1").value = "全路線の巡回状況（累計）" + (d.routeName ? "　" + d.routeName : "");
@@ -6180,7 +6181,7 @@ async function buildXlsx(d, tb) {
   const ws = wb.addWorksheet("日報", { pageSetup: {
     paperSize: 9,
     orientation: "portrait",
-    scale: 92,
+    scale: 85,
     fitToPage: false,
     horizontalCentered: true,
     margins: { left: 0.45, right: 0.45, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
@@ -6233,8 +6234,9 @@ async function buildXlsx(d, tb) {
   const HDR = ["路線番号", "区分", "延長(m)", "当日巡回延長(m)", "累計巡回延長(m)", "累計巡回率(%)", "状況"];
   const NOTE = "※背景は国土地理院の地理院タイル（淡色地図）。位置はGNSS測位によるもので誤差を含みます。走行軌跡はGPXファイルで別途保存できます。";
   const rows = tb.rows;
-  const pages = [{ t: 14, cap: 18 }];
-  for (let tot = 18; pages.length < 3 || tot < rows.length; tot += 37) pages.push({ t: 38 + 43 * (pages.length - 1), cap: 37 });
+  /* 1ページ目：路線26行（14行目に見出し）。2ページ目以降：各ページ50行（見出し・表題・路線47行・注記）。最低3ページ、路線が多ければページを足す */
+  const pages = [{ t: 14, cap: 26 }];
+  for (let tot = 26; pages.length < 3 || tot < rows.length; tot += 47) pages.push({ t: 43 + 50 * (pages.length - 1), cap: 47 });
   let idx = 0, lastRow = 0;
   pages.forEach((pg, pi) => {
     const t = pg.t;
@@ -6266,7 +6268,7 @@ async function buildXlsx(d, tb) {
     ws.getCell(rn, 1).value = NOTE;
     ws.getCell(rn, 1).font = { size: 8, color: { argb: "FF5B6875" } };
     lastRow = rn;
-    if (pi < pages.length - 1) ws.getRow(rn + 3).addPageBreak();
+    if (pi < pages.length - 1) ws.getRow(rn).addPageBreak();
   });
   if (!rows.length) {
     ws.mergeCells(16, 1, 16, 7);
